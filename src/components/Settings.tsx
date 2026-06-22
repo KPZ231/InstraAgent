@@ -76,6 +76,8 @@ export default function Settings() {
   const [skillName, setSkillName] = useState("");
   const [skillContent, setSkillContent] = useState("");
   const [editingSkill, setEditingSkill] = useState<string | null>(null);
+  const [installSource, setInstallSource] = useState("");
+  const [installing, setInstalling] = useState(false);
   const [newPlugin, setNewPlugin] = useState<Partial<PluginConfig>>({});
   const [pluginParamsError, setPluginParamsError] = useState("");
   const [newMcp, setNewMcp] = useState<Partial<McpServerConfig>>({});

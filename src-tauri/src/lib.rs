@@ -193,6 +193,7 @@ pub fn run() {
             skills::list_skills_cmd,
             skills::save_skill_cmd,
             skills::delete_skill_cmd,
+            skills::install_skill_cmd,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
