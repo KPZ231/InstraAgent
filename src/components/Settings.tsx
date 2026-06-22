@@ -144,6 +144,23 @@ export default function Settings() {
   );
 
   // ── Skills tab ─────────────────────────────────────────────────────────────
+  const doInstall = async () => {
+    if (!installSource.trim()) return;
+    setInstalling(true);
+    try {
+      const meta = await invoke<SkillMeta>("install_skill_cmd", { source: installSource.trim() });
+      setSkills(await invoke<SkillMeta[]>("list_skills_cmd"));
+      setInstallSource("");
+      setStatus(`Zainstalowano: ${meta.name} ✓`);
+      setTimeout(() => setStatus(""), 3000);
+    } catch (e) {
+      setStatus(`Błąd: ${e}`);
+      setTimeout(() => setStatus(""), 5000);
+    } finally {
+      setInstalling(false);
+    }
+  };
+
   const saveSkill = async () => {
     if (!skillName.trim()) return;
     await invoke("save_skill_cmd", { name: skillName, content: skillContent });
@@ -197,6 +214,24 @@ export default function Settings() {
             </div>
           </div>
         ))}
+      </div>
+
+      <div className="flex flex-col gap-2" style={{ ...surface, padding: "1rem" }}>
+        <span style={label}>Zainstaluj z URL lub npx</span>
+        <div className="flex gap-2">
+          <input style={{ ...input, flex: 1 }}
+            placeholder="https://skills.sh/... lub nazwa-pakietu-npx"
+            value={installSource}
+            onChange={e => setInstallSource(e.target.value)}
+            onKeyDown={async e => { if (e.key === "Enter") await doInstall(); }}
+          />
+          <button style={btn(true)} disabled={installing || !installSource.trim()} onClick={doInstall}>
+            {installing ? "..." : "Instaluj"}
+          </button>
+        </div>
+        <span style={{ ...label, fontSize: "0.625rem" }}>
+          http(s):// → fetch pliku .md · inaczej → npx -y &lt;pakiet&gt;
+        </span>
       </div>
 
       <div className="flex flex-col gap-2" style={{ ...surface, padding: "1rem" }}>
