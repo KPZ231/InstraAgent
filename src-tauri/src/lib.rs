@@ -1,11 +1,15 @@
 mod config;
+mod history;
 mod mcp;
+mod memory;
 mod plugins;
 mod skills;
 mod tools;
 
 use config::load_config;
+use history::{append_exchange, load_history};
 use mcp::{call_mcp, init_mcp, init_mcp_sessions, mcp_tools, McpState};
+use memory::{append_memory, load_memory};
 use plugins::{plugin_tools, run_plugin};
 use skills::skill_prompt;
 use tools::{
@@ -42,7 +46,7 @@ async fn list_models(app: AppHandle) -> Result<Vec<String>, String> {
     Ok(res.models.into_iter().map(|m| m.name).collect())
 }
 
-// ─── reload_mcp — reconnect all MCP servers from current config ───────────────
+// ─── reload_mcp ───────────────────────────────────────────────────────────────
 
 #[tauri::command]
 async fn reload_mcp(app: AppHandle, state: State<'_, McpState>) -> Result<(), String> {
@@ -53,7 +57,7 @@ async fn reload_mcp(app: AppHandle, state: State<'_, McpState>) -> Result<(), St
     Ok(())
 }
 
-// ─── ask_ollama (legacy single-shot, kept for compatibility) ──────────────────
+// ─── ask_ollama (legacy single-shot) ─────────────────────────────────────────
 
 #[derive(serde::Serialize)]
 struct OllamaGenerateRequest {
@@ -83,8 +87,7 @@ async fn ask_ollama(app: AppHandle, model: String, prompt: String) -> Result<Str
     Ok(res.response)
 }
 
-// ─── chat_with_tools — agentic loop ───────────────────────────────────────────
-// model and ollama_url come from config; frontend only sends the user message.
+// ─── chat_with_tools — agentic loop with history + memory ────────────────────
 
 #[tauri::command]
 async fn chat_with_tools(
@@ -92,6 +95,15 @@ async fn chat_with_tools(
     mcp_state: State<'_, McpState>,
     user_message: String,
 ) -> Result<ChatResult, String> {
+    // Handle /remember <fact> — append to memory.md, no LLM call needed
+    if let Some(fact) = user_message.trim().strip_prefix("/remember ") {
+        append_memory(&app, fact)?;
+        return Ok(ChatResult {
+            content: format!("Zapamiętano: {fact}"),
+            tool_log: vec![],
+        });
+    }
+
     let cfg = load_config(&app);
     let client = reqwest::Client::new();
     let url = format!("{}/api/chat", cfg.ollama_url);
@@ -104,14 +116,23 @@ async fn chat_with_tools(
         all_tools.extend(mcp_tools(&sessions));
     }
 
-    // Seed messages — inject active skill as system prompt if set
+    // Build system prompt: memory block + active skill (skill overrides if set)
     let mut messages: Vec<Message> = Vec::new();
-    if let Some(skill_name) = &cfg.active_skill {
-        if let Some(prompt) = skill_prompt(&app, skill_name) {
-            messages.push(Message { role: "system".into(), content: prompt, tool_calls: None });
-        }
+    let system_prompt = build_system_prompt(&app, &cfg);
+    if let Some(prompt) = system_prompt {
+        messages.push(Message { role: "system".into(), content: prompt, tool_calls: None });
     }
-    messages.push(Message { role: "user".into(), content: user_message, tool_calls: None });
+
+    // Inject conversation history as context
+    for entry in load_history(&app) {
+        messages.push(Message {
+            role: entry.role,
+            content: entry.content,
+            tool_calls: None,
+        });
+    }
+
+    messages.push(Message { role: "user".into(), content: user_message.clone(), tool_calls: None });
 
     let mut tool_log: Vec<ToolLog> = Vec::new();
 
@@ -164,11 +185,29 @@ async fn chat_with_tools(
                     messages.push(Message { role: "tool".into(), content: result, tool_calls: None });
                 }
             }
-            _ => return Ok(ChatResult { content, tool_log }),
+            _ => {
+                // Persist this exchange to history
+                append_exchange(&app, &user_message, &content, tool_log.clone());
+                return Ok(ChatResult { content, tool_log });
+            }
         }
     }
 
     Err("Reached maximum tool-call iterations (10)".into())
+}
+
+fn build_system_prompt(app: &AppHandle, cfg: &config::Config) -> Option<String> {
+    let memory = load_memory(app);
+    let skill = cfg.active_skill.as_deref().and_then(|n| skill_prompt(app, n));
+
+    match (memory, skill) {
+        (Some(mem), Some(sk)) => Some(format!(
+            "{sk}\n\n## Twoja pamięć długoterminowa\n{mem}"
+        )),
+        (Some(mem), None) => Some(format!("## Twoja pamięć długoterminowa\n{mem}")),
+        (None, Some(sk)) => Some(sk),
+        (None, None) => None,
+    }
 }
 
 // ─── Entry point ──────────────────────────────────────────────────────────────
@@ -178,7 +217,6 @@ pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
             let cfg = load_config(&app.handle());
-            // Block on MCP init at startup; errors are logged, not fatal
             let mcp_state = tauri::async_runtime::block_on(init_mcp(&cfg));
             app.manage(mcp_state);
             Ok(())
@@ -194,6 +232,10 @@ pub fn run() {
             skills::save_skill_cmd,
             skills::delete_skill_cmd,
             skills::install_skill_cmd,
+            history::get_history,
+            history::clear_history,
+            memory::get_memory,
+            memory::save_memory,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

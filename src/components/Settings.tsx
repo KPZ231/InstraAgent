@@ -28,7 +28,7 @@ interface SkillMeta {
   description: string;
 }
 
-type Tab = "model" | "skills" | "plugins" | "mcp";
+type Tab = "model" | "skills" | "plugins" | "mcp" | "memory";
 
 const surface: React.CSSProperties = {
   background: "var(--color-surface)",
@@ -81,12 +81,14 @@ export default function Settings() {
   const [newPlugin, setNewPlugin] = useState<Partial<PluginConfig>>({});
   const [pluginParamsError, setPluginParamsError] = useState("");
   const [newMcp, setNewMcp] = useState<Partial<McpServerConfig>>({});
+  const [memoryContent, setMemoryContent] = useState("");
   const [status, setStatus] = useState("");
 
   useEffect(() => {
     invoke<Config>("get_config").then(setCfg);
     invoke<string[]>("list_models").catch(() => []).then(m => Array.isArray(m) ? setModels(m) : null);
     invoke<SkillMeta[]>("list_skills_cmd").then(setSkills);
+    invoke<string>("get_memory").then(setMemoryContent);
   }, []);
 
   const save = async (updated: Config) => {
@@ -177,18 +179,6 @@ export default function Settings() {
     await invoke("delete_skill_cmd", { name });
     setSkills(skills.filter(s => s.name !== name));
     if (cfg.active_skill === name) save({ ...cfg, active_skill: null });
-  };
-
-  const editSkill = (name: string) => {
-    // Load from disk by synthesizing the path — we re-list to get content
-    invoke<SkillMeta[]>("list_skills_cmd").then(list => {
-      const sk = list.find(s => s.name === name);
-      if (sk) {
-        setSkillName(name);
-        setSkillContent(`---\nname: ${sk.name}\ndescription: ${sk.description}\n---\n`);
-        setEditingSkill(name);
-      }
-    });
   };
 
   const SkillsTab = () => (
@@ -347,12 +337,36 @@ export default function Settings() {
     </div>
   );
 
+  // ── Memory tab ─────────────────────────────────────────────────────────────
+  const MemoryTab = () => (
+    <div className="flex flex-col gap-4">
+      <p style={{ fontFamily: "Jost, sans-serif", fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>
+        Fakty wstrzykiwane do każdej rozmowy jako pamięć długoterminowa.
+        Możesz też dopisać z czatu: <code style={{ color: "var(--color-text)" }}>/remember treść faktu</code>
+      </p>
+      <textarea
+        style={{ ...input, height: "16rem", resize: "vertical" }}
+        placeholder={"- Używam Instagrama głównie do promocji odzieży\n- Preferuję krótkie posty max 3 zdania\n- Piszę po polsku"}
+        value={memoryContent}
+        onChange={e => setMemoryContent(e.target.value)}
+      />
+      <button style={btn(true)} onClick={async () => {
+        await invoke("save_memory", { content: memoryContent });
+        setStatus("Pamięć zapisana ✓");
+        setTimeout(() => setStatus(""), 2000);
+      }}>
+        Zapisz pamięć
+      </button>
+    </div>
+  );
+
   // ── Layout ─────────────────────────────────────────────────────────────────
   const tabs: { key: Tab; label: string }[] = [
     { key: "model", label: "Model" },
     { key: "skills", label: "Skille" },
     { key: "plugins", label: "Pluginy" },
     { key: "mcp", label: "MCP" },
+    { key: "memory", label: "Pamięć" },
   ];
 
   return (
@@ -375,6 +389,7 @@ export default function Settings() {
         {tab === "skills" && <SkillsTab />}
         {tab === "plugins" && <PluginsTab />}
         {tab === "mcp" && <McpTab />}
+        {tab === "memory" && <MemoryTab />}
       </div>
     </div>
   );

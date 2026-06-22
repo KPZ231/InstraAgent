@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { useEffect, useState } from "react";
 import "./App.css";
 import AIInput from "./components/AIInput";
 import Settings from "./components/Settings";
@@ -6,6 +7,11 @@ import Settings from "./components/Settings";
 function App() {
   const username: string = "Kacper";
   const [view, setView] = useState<"chat" | "settings">("chat");
+  const [model, setModel] = useState<string>("");
+
+  useEffect(() => {
+    invoke<{ model: string }>("get_config").then(cfg => setModel(cfg.model));
+  }, [view]); // refresh when returning from settings
 
   return (
     <main className="min-h-dvh flex flex-col items-center px-4 py-16" style={{ background: "var(--color-bg)" }}>
@@ -46,6 +52,11 @@ function App() {
               <p className="text-sm" style={{ color: "var(--color-text-muted)" }}>
                 Co chcesz zrobić?
               </p>
+              {model && (
+                <p className="text-xs" style={{ color: "var(--color-text-subtle)", fontFamily: "Jost, sans-serif", letterSpacing: "0.05em" }}>
+                  {model}
+                </p>
+              )}
             </>
           )}
 

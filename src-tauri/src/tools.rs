@@ -56,7 +56,7 @@ pub struct ChatResult {
     pub tool_log: Vec<ToolLog>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct ToolLog {
     pub name: String,
     pub arguments: Value,
